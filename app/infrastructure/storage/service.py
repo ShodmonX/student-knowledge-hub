@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import UploadFile
 
@@ -17,7 +18,6 @@ from app.core.config import get_settings
 from app.core.exceptions import ResourceNotFound, ValidationAppError
 from app.modules.materials.enums import FileKind
 from app.utils.files import get_extension, validate_file_signature
-
 
 READ_CHUNK_SIZE = 1024 * 1024
 SIGNATURE_BUFFER_SIZE = 4096
@@ -166,6 +166,7 @@ class SpacesStorageProvider(BaseStorageProvider):
             endpoint_url=endpoint_url,
             aws_access_key_id=access_key_id,
             aws_secret_access_key=secret_access_key,
+            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
 
     async def save(self, file: UploadFile, material_id: str, max_file_size: int) -> StoredFile:

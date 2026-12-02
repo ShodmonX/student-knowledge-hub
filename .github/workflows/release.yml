@@ -70,11 +70,13 @@ jobs:
           HETZNER_DEPLOY_KEY: ${{ secrets.HETZNER_DEPLOY_KEY }}
           HETZNER_KNOWN_HOSTS: ${{ secrets.HETZNER_KNOWN_HOSTS }}
           HETZNER_TARGET: ${{ vars.HETZNER_TARGET }}
+          HETZNER_PORT: ${{ vars.HETZNER_PORT }}
         run: |
           set -euo pipefail
           : "${HETZNER_DEPLOY_KEY:?Configure the production SSH key}"
           : "${HETZNER_KNOWN_HOSTS:?Configure the pinned SSH host key}"
           : "${HETZNER_TARGET:?Configure the production SSH target}"
+          [[ "$HETZNER_PORT" =~ ^[0-9]{2,5}$ ]]
           [[ "$HETZNER_TARGET" =~ ^deploy@[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$RELEASE_IMAGE" =~ ^ghcr\.io/[a-z0-9-]+/[a-z0-9-]+@sha256:[a-f0-9]{64}$ ]]
           umask 077
@@ -85,5 +87,5 @@ jobs:
           printf '%s\n' "$GHCR_TOKEN" | ssh -T -F /dev/null \
             -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
-            -i "$ssh_dir/key" "$HETZNER_TARGET" \
+            -p "$HETZNER_PORT" -i "$ssh_dir/key" "$HETZNER_TARGET" \
             "deploy $RELEASE_IMAGE $GITHUB_ACTOR $GITHUB_SHA"

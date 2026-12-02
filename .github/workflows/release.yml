@@ -22,7 +22,8 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: production
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
     permissions:
       contents: read
       packages: write
@@ -33,6 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Build and publish immutable image
+        id: image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -50,3 +52,38 @@ jobs:
             --tag "$image:sha-$GITHUB_SHA" .
           digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$metadata")"
           printf 'Image for deployment\n\n`%s@%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'ref=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy to Hetzner
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      packages: read
+    steps:
+      - name: Deploy the published digest
+        env:
+          RELEASE_IMAGE: ${{ needs.publish.outputs.image }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HETZNER_DEPLOY_KEY: ${{ secrets.HETZNER_DEPLOY_KEY }}
+          HETZNER_KNOWN_HOSTS: ${{ secrets.HETZNER_KNOWN_HOSTS }}
+          HETZNER_TARGET: ${{ vars.HETZNER_TARGET }}
+        run: |
+          set -euo pipefail
+          : "${HETZNER_DEPLOY_KEY:?Configure the production SSH key}"
+          : "${HETZNER_KNOWN_HOSTS:?Configure the pinned SSH host key}"
+          : "${HETZNER_TARGET:?Configure the production SSH target}"
+          [[ "$HETZNER_TARGET" =~ ^deploy@[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_IMAGE" =~ ^ghcr\.io/[a-z0-9-]+/[a-z0-9-]+@sha256:[a-f0-9]{64}$ ]]
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$HETZNER_DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$HETZNER_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$GHCR_TOKEN" | ssh -T -F /dev/null \
+            -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -i "$ssh_dir/key" "$HETZNER_TARGET" \
+            "deploy $RELEASE_IMAGE $GITHUB_ACTOR $GITHUB_SHA"

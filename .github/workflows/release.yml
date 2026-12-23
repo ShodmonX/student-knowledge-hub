@@ -40,11 +40,16 @@ jobs:
           mkdir -m 700 "$DOCKER_CONFIG"
           trap 'docker logout registry.shodmon.me >/dev/null' EXIT
           printf %s "$ZOT_PASSWORD" | docker login registry.shodmon.me -u ci_student_knowledge_hub --password-stdin
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
           refs=()
           image=registry.shodmon.me/bilimhub/backend
           docker build  --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image:sha-$GITHUB_SHA" .
-          docker push "$image:sha-$GITHUB_SHA" | tee "$RUNNER_TEMP/push.log"
-          digest="$(awk '$2 == "digest:" { print $3 }' "$RUNNER_TEMP/push.log")"
+          skopeo copy --format oci --dest-authfile "$DOCKER_CONFIG/config.json" \
+            --digestfile "$RUNNER_TEMP/digest" "docker-daemon:$image:sha-$GITHUB_SHA" "docker://$image:sha-$GITHUB_SHA"
+          digest="$(cat "$RUNNER_TEMP/digest")"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           refs+=("$image@$digest")
           echo "refs=${refs[*]}" >> "$GITHUB_OUTPUT"
